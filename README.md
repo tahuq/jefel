@@ -1,92 +1,67 @@
-# jefel
+# kowic
 
-jefel exists because camera model on image metadata kept going wrong in our scripts.
+kowic is a measuring wrapper that launches a program and tracks consumption across the entire family of processes it spawns.
 
-Camera model checks for image metadata (python, single file, no dependencies)
+## Why the usual tools miss
 
-## Documentation
+Standard timers give the largest individual footprint and never the combined one. Parallel compilation can seem light while actually exhausting the machine. Manual observation rarely catches a brief spike.
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-- [Releases](https://github.com/tahuq/jefel/releases)
-- [Wiki](https://github.com/tahuq/jefel/wiki)
-
-## The problem
-
-Edge cases drive this project. Example one: resizing tools often drop metadata silently. Example two: metadata can leak location and device details when images are shared.
-
-## Quick start
+## Usage
 
 ```sh
-python -m jefel sample.exif
+kowic -- cargo build --release
+kowic --csv profile.csv --interval 100ms -- npm run bundle
+kowic --limit 2G -- ./import.py
 ```
 
-From code:
+Program output is unaffected; the report follows on stderr.
 
-```python
-from main import run
+## Summary fields
 
-code = run(["--json", "sample.exif"])
-raise SystemExit(code)
-```
-
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
-
-## Checks
-
-- EXIF orientation means stored pixels may be rotated relative to display.
-- EXIF date-times have no time zone unless the offset tags are present.
-- XMP and IPTC can hold conflicting values for the same field.
-
-## Setup
-
-```sh
-pip install git+https://github.com/tahuq/jefel
-```
-
-Zero dependencies; requires Python 3.10 or newer.
-
-## Command-line options
-
-| Option | Effect |
+| Entry | What it tells you |
 |---|---|
-| `--apply` | write fixes to a new file |
-| `--no-output` | only the exit status matters |
-| `--first N` | check only the first N tags |
+| peak memory | maximum resident total of the group |
+| max concurrency | largest simultaneous process count |
+| cpu time | user plus system, all children |
+| wall | elapsed time |
+| top consumer | biggest individual member |
 
-## Not supported
+## Shared memory
 
-Regional variants are recognised but not normalised.
+Adding resident sizes counts shared pages many times. Where the kernel provides PSS it is preferred, and the label reflects that. Where only resident size is available the figure is marked as an overestimate.
 
-## Reporting issues
+## Short lived children
 
-Pull requests should add a test that fails before the fix.
+Sampling can miss a process that starts and ends between two readings. Processor accounting stays accurate through exit statistics, though momentary allocations may go unseen. Tighten sampling when needed and accept slightly more load.
 
-## Reference
+## Exact measurement
 
-Resizing tools often drop metadata silently. Metadata can leak location and device details when images are shared. EXIF orientation means stored pixels may be rotated relative to display. EXIF date-times have no time zone unless the offset tags are present. XMP and IPTC can hold conflicting values for the same field. GPS coordinates in EXIF are rationals in degrees, minutes and seconds.
+With `--cgroup`, on a system where you have permission, the command runs in its own group and the kernel's peak counter is read directly, which is exact. Containerised runs should use it.
 
-## Example run
+## Limits
 
-```
-[WARN] jefel tag=1 resizing tools often drop metadata silently
-[WARN] jefel tag=2 metadata can leak location and device details when images ar
-[OK] jefel tag=3 EXIF orientation means stored pixels may be rotated relative
-[FIXABLE] jefel tag=4 EXIF date-times have no time zone unless the offset tags are
-[FIXABLE] jefel tag=5 XMP and IPTC can hold conflicting values for the same field
-[FIXABLE] jefel tag=6 GPS coordinates in EXIF are rationals in degrees, minutes an
-[FIXABLE] jefel tag=7 resizing tools often drop metadata silently
-[OK] jefel tag=8 metadata can leak location and device details when images ar
-```
+`--limit` terminates the whole tree when the combined figure crosses the threshold and reports which process was largest then. It beats leaving the kernel to shoot some unrelated service.
 
-## How it is tested
+## Process result
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+You receive the program's own code, or 137 if kowic stopped it. Interrupts reach the whole family.
 
-## Principles
+## Comparing runs
 
-Unclear input is flagged rather than interpreted. Fails closed; options open it up. Everything is a command-line option.
+Stored results can be diffed field by field to catch growth between builds.
 
-## Releases
+## Installing
 
-- No release yet.
+One interpreter and one file. No daemon is left behind.
+
+## Plotting
+
+Each sample is a line of time, memory, processor load and count, ready to chart. A sawtooth usually means sequential jobs, and a steady climb suggests a leak.
+
+## Interpreting results
+
+Many more workers than CPUs signals contention, where a lower job count can cut both runtime and footprint. The report also shows effective parallelism, computed as processor seconds over elapsed seconds. A ratio near one on a parallel build suggests a serial bottleneck worth finding.
+
+## Overhead
+
+The monitor itself is almost free at its standard rate. Very large trees take longer to enumerate, and the interval stretches automatically in that case.
